@@ -1,0 +1,131 @@
+{
+  "id": "lendloopErrors01",
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a7585c22-5138-599a-a761-4412a1852faa",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Make failed runs visible in the app's admin view, not just in n8n's log.\nconst e = $input.first().json;\nconst execId = e.execution?.id ?? `trigger-${Date.now()}`;\nconst workflowId = e.workflow?.id ?? 'unknown';\nconst detail = `${e.workflow?.name ?? 'workflow'} failed at \"${e.execution?.lastNodeExecuted ?? e.trigger?.error?.node?.name ?? '?'}\": ${e.execution?.error?.message ?? e.trigger?.error?.message ?? 'unknown error'}`;\nconsole.error(`[LendLoop] ${detail}`);\nconst body = JSON.stringify({ idempotencyKey: `error:${workflowId}:${execId}`, kind: 'workflow_error', status: 'failed', detail: detail.slice(0, 450), occurredAt: new Date().toISOString() });\nconst timestamp = String(Math.floor(Date.now() / 1000));\nreturn [{ json: { body, timestamp, toSign: `${timestamp}.${body}` } }];"
+      },
+      "id": "4ac0f36f-c578-516e-ba9e-697fa2745ad9",
+      "name": "Describe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.toSign }}",
+        "dataPropertyName": "hmac",
+        "secret": "={{ $env.LENDLOOP_CALLBACK_SECRET }}",
+        "encoding": "hex"
+      },
+      "id": "434cd6e7-fe24-5d55-8b30-9d44e4735bca",
+      "name": "HMAC (callback secret)",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/automation-events",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "=v1={{ $json.hmac }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "68f68942-89ce-5f23-a8a4-a0d5f2623635",
+      "name": "Report error to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe failure": {
+      "main": [
+        [
+          {
+            "node": "HMAC (callback secret)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HMAC (callback secret)": {
+      "main": [
+        [
+          {
+            "node": "Report error to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

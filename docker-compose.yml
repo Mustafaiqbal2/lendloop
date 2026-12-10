@@ -1,0 +1,30 @@
+# Self-hosted n8n for LendLoop's automations.
+#   cp .env.n8n.example .env.n8n.local   # then fill in the two secrets + CONVEX_SITE_URL
+#   docker compose up -d
+#   docker compose exec n8n n8n import:workflow --separate --input=/workflows
+# Then open http://localhost:5678, and activate the three "LendLoop - ..." workflows.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-2.50.9}   # the n8n version these workflows were tested on
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    env_file:
+      - .env.n8n.local          # LENDLOOP_WEBHOOK_SECRET, LENDLOOP_CALLBACK_SECRET, CONVEX_SITE_URL (never committed)
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false   # workflows read the secrets via $env.*, so they never live in workflow JSON
+      - CODE_ENABLE_STDOUT=true              # mock "send" nodes log each message to `docker compose logs n8n`
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_PERSONALIZATION_ENABLED=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=336          # keep 14 days of executions (they contain recipient emails)
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets n8n reach a local Convex backend on the host
+
+volumes:
+  n8n_data:
